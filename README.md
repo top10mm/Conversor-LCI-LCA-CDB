@@ -1,6 +1,6 @@
 # 📊 Conversor LCI/LCA ↔ CDB
 
-Aplicativo web prático e gratuito para comparar a rentabilidade líquida entre investimentos isentos de Imposto de Renda (**LCI / LCA**) e investimentos tributados (**CDB**), considerando as regras e alíquotas vigentes (2026/2027).
+Aplicativo web prático e gratuito desenvolvido por **Marcelo Carrubba** para comparar a rentabilidade líquida entre investimentos isentos de Imposto de Renda (**LCI / LCA**) e investimentos tributados (**CDB**), considerando as regras e alíquotas vigentes (2026/2027).
 
 🔗 **Acesse o aplicativo online:** [Clique aqui para abrir o Conversor](https://github.io)
 
@@ -22,7 +22,10 @@ Os resultados apresentados por esta calculadora têm caráter **estritamente inf
 
 ## 📜 Licença e Termos de Uso
 
+Copyright © 2026 **Marcelo Carrubba**. Todos os direitos reservados.  
 Este projeto está protegido sob licença proprietária de distribuição gratuita (consulte o arquivo [LICENSE](./LICENSE) para mais detalhes):
 
 * ✅ **Permitido:** Usar gratuitamente e compartilhar o link do aplicativo com outras pessoas.
-* ❌ **Proibido:** Vender, comercializar, modificar ou redistribuir versões alteradas deste código sem a autorização expressa do autor (**@top10mm**).
+* ❌ **Proibido:** Vender, comercializar, modificar ou redistribuir versões alteradas deste código sem a autorização prévia e expressa do autor.
+
+📩 **Contato para autorizações e dúvidas:** top10mm@myyahoo.com
