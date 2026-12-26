@@ -802,7 +802,7 @@
     .rate-field input { font-size: 1.35rem; min-width: 0; }
     .result-value { font-size: 1.55rem; margin-top: 0; }
     .result-sub { margin-top: 2px; font-size: 0.75rem; }
-    .comp-inputs { gap: 8px; margin-bottom: 10px; align-items: end; }
+    .comp-inputs { gap: 8px; margin-bottom: 10px; align-items: start; }
     .field-group input { padding: 7px 10px; }
     .verdict-box { padding: 10px 12px; }
     .share-bar { margin-top: 10px; padding-top: 10px; }
@@ -829,6 +829,9 @@
       th { font-size: 0.66rem; }
       th, td { padding: 6px 3px; }
     }
+    .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 10px; }
+    .seg.two { grid-template-columns: 1fr 1fr; margin-bottom: 0; }
+    @media (max-width: 680px) { .seg { grid-template-columns: 1fr 1fr; } }
   </style>
 </head>
 <body>
@@ -846,6 +849,14 @@
     </header>
 
     <!-- 1. Configuração de Regra e Prazo -->
+    <div class="card">
+      <span class="section-title">Tipo de ativo</span>
+      <div class="seg"><button type="button" class="pill active" data-tipo="pos" onclick="setTipo('pos')">Pós-fixado (% CDI)</button><button type="button" class="pill" data-tipo="pre" onclick="setTipo('pre')">Prefixado</button><button type="button" class="pill" data-tipo="ipca" onclick="setTipo('ipca')">Taxa + Inflação (IPCA+)</button><button type="button" class="pill" data-tipo="cdi" onclick="setTipo('cdi')">CDI + Taxa</button></div>
+      <span class="section-title">Método de cálculo</span>
+      <div class="seg two"><button type="button" class="pill active" data-metodo="composto" onclick="setMetodo('composto')">Composto (padrão)</button><button type="button" class="pill" data-metodo="linear" onclick="setMetodo('linear')">Linear (regra prática)</button></div>
+      <p class="note" id="metodoNote"></p>
+    </div>
+
     <div class="card">
       <div class="params">
       <div>
@@ -913,7 +924,7 @@
           </div>
           <div class="rate-field">
             <input type="number" id="inputTaxa" value="90" step="0.1" min="0" oninput="calculate()" />
-            <span>% do CDI</span>
+            <span id="unidade">% do CDI</span>
           </div>
         </div>
 
@@ -947,7 +958,12 @@
           <label for="inputValor">Valor Aplicado (R$)</label>
           <input type="number" id="inputValor" value="10000" step="100" min="1" oninput="calculate()" />
         </div>
-        <div class="field-group">
+        <div class="field-group" id="groupIpca" style="display:none">
+          <label for="inputIpca">IPCA Projetado (% a.a.)</label>
+          <input type="number" id="inputIpca" value="5.38" step="0.05" min="0" oninput="calculate()" />
+          <p class="note">5,38%: Focus para 2027 (21/12/2026).</p>
+        </div>
+        <div class="field-group" id="groupCdi">
           <label for="inputCdi">CDI Projetado (% a.a.)</label>
           <input type="number" id="inputCdi" value="13.65" step="0.05" min="0.1" oninput="calculate()" />
           <p class="note">13,65%: referência de dez/2026. Altere se quiser.</p>
@@ -1204,15 +1220,12 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
       document.getElementById('tabLciToCdb').classList.toggle('active', direction === 'LCI_TO_CDB');
       document.getElementById('tabCdbToLci').classList.toggle('active', direction === 'CDB_TO_LCI');
 
-      if (direction === 'LCI_TO_CDB') {
-        document.getElementById('inputTaxa').value = '90';
-        document.getElementById('inputCdbOferta').value = '105';
-        document.getElementById('labelCompTaxa').textContent = 'Taxa do CDB Concorrente (% CDI)';
-      } else {
-        document.getElementById('inputTaxa').value = '105';
-        document.getElementById('inputCdbOferta').value = '92';
-        document.getElementById('labelCompTaxa').textContent = 'Taxa da LCI/LCA Concorrente (% CDI)';
-      }
+      const [a, b, c] = PADRAO[tipo];
+      const lciParaCdb = direction === 'LCI_TO_CDB';
+      document.getElementById('inputTaxa').value = lciParaCdb ? a : b;
+      document.getElementById('inputCdbOferta').value = lciParaCdb ? b : c;
+      document.getElementById('labelCompTaxa').textContent =
+        `Taxa ${lciParaCdb ? 'do CDB' : 'da LCI/LCA'} Concorrente (${{ pos: '% CDI', pre: '% a.a.', ipca: 'IPCA + % a.a.', cdi: 'CDI + % a.a.' }[tipo]})`;
       calculate();
     }
 
@@ -1238,29 +1251,91 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
       return Math.pow(1 + cdiAnual, 1 / 252) - 1;
     }
 
-    function rendBruto(pct, cdiAnual, dias) {
-      return Math.pow(1 + cdiDiario(cdiAnual) * pct, diasUteis(dias)) - 1;
+    let tipo = 'pos';
+    let metodo = 'composto';
+
+    function getIpca() {
+      return Math.max(0, Number(document.getElementById('inputIpca').value) || 0) / 100;
     }
 
-    // % do CDI que entrega o mesmo rendimento líquido
-    function taxaEquivalente(pct, irOrigem, irDestino, cdiAnual, dias) {
-      const bruto = rendBruto(pct, cdiAnual, dias) * (1 - irOrigem) / (1 - irDestino);
-      return (Math.pow(1 + bruto, 1 / diasUteis(dias)) - 1) / cdiDiario(cdiAnual);
+    function indice(cdiAnual) {
+      return tipo === 'ipca' ? getIpca() : tipo === 'cdi' ? cdiAnual : 0;
     }
 
-    function mostrarPassos(de, para, pct, irDe, irPara, eq, cdiAnual, dias) {
-      const du = fmtNum(diasUteis(dias), 1);
-      const bruto = rendBruto(pct / 100, cdiAnual, dias);
-      const alvo = bruto * (1 - irDe) / (1 - irPara);
+    // taxa: fração (0,90 = 90% do CDI; 0,06 = IPCA + 6%)
+    function rendBruto(taxa, cdiAnual, dias) {
+      if (tipo === 'pos') return Math.pow(1 + cdiDiario(cdiAnual) * taxa, diasUteis(dias)) - 1;
+      return Math.pow((1 + indice(cdiAnual)) * (1 + taxa), dias / 365) - 1;
+    }
+
+    function taxaEquivalente(taxa, irOrigem, irDestino, cdiAnual, dias, met = metodo) {
+      const m = (1 - irOrigem) / (1 - irDestino);
+      const idx = indice(cdiAnual);
+      if (met === 'linear') {
+        if (tipo === 'pos' || tipo === 'pre') return taxa * m;
+        return (1 + ((1 + idx) * (1 + taxa) - 1) * m) / (1 + idx) - 1;
+      }
+      const alvo = rendBruto(taxa, cdiAnual, dias) * m;
+      if (tipo === 'pos') return (Math.pow(1 + alvo, 1 / diasUteis(dias)) - 1) / cdiDiario(cdiAnual);
+      return Math.pow(1 + alvo, 365 / dias) / (1 + idx) - 1;
+    }
+
+    // pct: número como digitado
+    function fmtTaxa(pct) {
+      const v = fmtPct(Math.abs(pct), 2);
+      const sinal = pct < 0 ? '−' : '+';
+      if (tipo === 'pos') return fmtPct(pct, 2) + ' do CDI';
+      if (tipo === 'pre') return fmtPct(pct, 2) + ' a.a.';
+      return `${tipo === 'ipca' ? 'IPCA' : 'CDI'} ${sinal} ${v} a.a.`;
+    }
+
+    const PADRAO = { pos: [90, 105, 92], pre: [11.5, 13.2, 11.5], ipca: [6, 7.5, 6], cdi: [0.5, 2, 0.5] };
+
+    function marcar(grupo, valor) {
+      document.querySelectorAll(`[data-${grupo}]`).forEach(b => b.classList.toggle('active', b.dataset[grupo] === valor));
+    }
+
+    function setTipo(t) {
+      tipo = t;
+      marcar('tipo', t);
+      setDirection(direction);
+    }
+
+    function setMetodo(m) {
+      metodo = m;
+      marcar('metodo', m);
+      calculate();
+    }
+
+    function mostrarPassos(de, para, taxa, irDe, irPara, eq, cdiAnual, dias) {
       const passo = (n, t) => document.getElementById('step' + n).textContent = t;
-      passo(1, `Rendimento bruto = (1 + CDI diário × % do CDI) ^ dias úteis − 1`);
-      passo(2, `${de}: (1 + ${fmtNum(cdiDiario(cdiAnual) * 100, 6)}% × ${fmtPct(pct, 2)}) ^ ${du} − 1 = ${fmtPct(bruto * 100, 4)}`);
-      passo(3, `Bruto necessário no ${para}: ${fmtPct(bruto * 100, 4)} × ${fmtNum(1 - irDe, 3)} ÷ ${fmtNum(1 - irPara, 3)} = ${fmtPct(alvo * 100, 4)}`);
-      passo(4, `Taxa ${para} = ((1 + ${fmtPct(alvo * 100, 4)}) ^ (1 ÷ ${du}) − 1) ÷ CDI diário = ${fmtPct(eq, 2)} do CDI`);
-      const k = `${fmtNum(1 - irDe, 3).replace(/0+$/, '').replace(/,$/, '')}`;
-      const ir = de === 'LCI' ? `*${k}/(1-B2)` : `*(1-B2)/${fmtNum(1 - irPara, 2)}`;
+      const n = v => String(Math.round(v * 1000) / 1000).replace('.', ',');
+      const m = (1 - irDe) / (1 - irPara);
+      const k = `(${n(1 - irDe)}/${n(1 - irPara)})`;
+      const idx = indice(cdiAnual);
+      const comIdx = tipo === 'ipca' || tipo === 'cdi';
+      const nomeIdx = tipo === 'ipca' ? 'IPCA' : 'CDI';
+      const bruto = rendBruto(taxa / 100, cdiAnual, dias);
+      let formula;
+      if (metodo === 'linear') {
+        passo(1, 'Linear: ajusta a taxa anual pela proporção das alíquotas');
+        passo(2, comIdx ? `Taxa total ${de}: (1 + ${nomeIdx}) × (1 + taxa) − 1 = ${fmtPct(((1 + idx) * (1 + taxa / 100) - 1) * 100, 4)}` : `Oferta ${de}: ${fmtTaxa(taxa)}`);
+        passo(3, `Fator: ${n(1 - irDe)} ÷ ${n(1 - irPara)} = ${fmtNum(m, 4)}`);
+        formula = comIdx ? `=(1+((1+C2)*(1+A2)-1)*${k})/(1+C2)-1` : `=A2*${k}`;
+      } else {
+        passo(1, 'Composto: iguala os rendimentos líquidos no vencimento');
+        passo(2, `Rendimento bruto ${de} em ${dias} dias (${fmtTaxa(taxa)}) = ${fmtPct(bruto * 100, 4)}`);
+        passo(3, `Bruto necessário no ${para}: ${fmtPct(bruto * 100, 4)} × ${n(1 - irDe)} ÷ ${n(1 - irPara)} = ${fmtPct(bruto * m * 100, 4)}`);
+        formula = tipo === 'pos' ? `=((1+((1+((1+C2)^(1/252)-1)*A2)^(D2*252/365)-1)*${k})^(365/(D2*252))-1)/((1+C2)^(1/252)-1)`
+          : comIdx ? `=(1+(((1+C2)*(1+A2))^(D2/365)-1)*${k})^(365/D2)/(1+C2)-1`
+          : `=(1+((1+A2)^(D2/365)-1)*${k})^(365/D2)-1`;
+      }
+      passo(4, `Taxa ${para} equivalente = ${fmtTaxa(eq)}`);
+      const usaC = comIdx || (tipo === 'pos' && metodo === 'composto');
       document.getElementById('excelTip').innerHTML =
-        `<strong>Fórmula para Excel / Google Planilhas:</strong> <code>=((1+((1+((1+C2)^(1/252)-1)*A2)^(D2*252/365)-1)${ir})^(365/(D2*252))-1)/((1+C2)^(1/252)-1)</code> <strong>A2</strong> = taxa ${de} (% do CDI), <strong>B2</strong> = IR do CDB, <strong>C2</strong> = CDI ao ano, <strong>D2</strong> = prazo em dias`;
+        `<strong>Fórmula para Excel / Google Planilhas:</strong> <code>${formula}</code> <strong>A2</strong> = taxa ${de}` +
+        (usaC ? `, <strong>C2</strong> = ${comIdx ? nomeIdx : 'CDI'} ao ano` : '') +
+        (metodo === 'composto' ? ', <strong>D2</strong> = prazo em dias' : '') + '. As alíquotas já estão na fórmula.';
     }
 
     function calculate() {
@@ -1308,6 +1383,24 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
         mostrarPassos('CDB', 'LCI', taxaCdb, irCdb, irLci, taxaLci, cdiAnual, dias);
       }
 
+      const lp = direction === 'LCI_TO_CDB';
+      const saida = lp ? taxaCdb : taxaLci;
+      const linear = taxaEquivalente(taxaIn / 100, lp ? irLci : irCdb, lp ? irCdb : irLci, cdiAnual, dias, 'linear') * 100;
+      document.getElementById('resultTaxa').textContent = fmtTaxa(saida);
+      document.getElementById('resultFactor').textContent =
+        `Empate líquido para este prazo. ${lp ? 'Um CDB' : 'Uma LCI/LCA'} precisa pagar acima disso para vencer.` +
+        (metodo === 'composto' ? ` Pela regra linear: ${fmtTaxa(linear)}.` : '');
+      ['resultFactor', 'verdictTitle'].forEach(id => {
+        const el = document.getElementById(id);
+        el.textContent = el.textContent.replace(/a\.a\.\./g, 'a.a.');
+      });
+      document.getElementById('unidade').textContent = { pos: '% do CDI', pre: '% a.a.', ipca: '% + IPCA', cdi: '% + CDI' }[tipo];
+      document.getElementById('groupCdi').style.display = tipo === 'pos' || tipo === 'cdi' ? '' : 'none';
+      document.getElementById('groupIpca').style.display = tipo === 'ipca' ? '' : 'none';
+      document.getElementById('metodoNote').textContent = metodo === 'linear'
+        ? 'Aproximação de mercado. O comparador em R$ continua usando juros compostos, então o empate pode não zerar.'
+        : 'Supõe índices constantes e resgate no vencimento. Não considera IOF.';
+
       document.getElementById('formulaRegimeBadge').textContent =
         `Regra ${regime} • IR LCI ${fmtPct(irLci * 100, 0)} vs. IR CDB ${fmtPct(irCdb * 100, 1)}`;
 
@@ -1345,17 +1438,20 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
         vDiff.textContent = 'R$ 0,00';
       } else if (liqCdb > liqLci) {
         vBox.classList.remove('tie');
-        verdictSummary = `O CDB a ${fmtNum(cdbRateUsed * 100, 1)}% do CDI rende mais que a LCI/LCA a ${fmtNum(lciRateUsed * 100, 1)}% do CDI.`;
+        verdictSummary = `O CDB a ${fmtTaxa(cdbRateUsed * 100)} rende mais que a LCI/LCA a ${fmtTaxa(lciRateUsed * 100)}.`;
         vTitle.textContent = verdictSummary;
         vSub.textContent = `Líquido estimado em ${dias} dias: CDB ${fmtBrl(liqCdb)} vs. LCI/LCA ${fmtBrl(liqLci)}`;
         vDiff.textContent = `+${fmtBrl(diff)} no CDB`;
       } else {
         vBox.classList.remove('tie');
-        verdictSummary = `A LCI/LCA a ${fmtNum(lciRateUsed * 100, 1)}% do CDI rende mais que o CDB a ${fmtNum(cdbRateUsed * 100, 1)}% do CDI.`;
+        verdictSummary = `A LCI/LCA a ${fmtTaxa(lciRateUsed * 100)} rende mais que o CDB a ${fmtTaxa(cdbRateUsed * 100)}.`;
         vTitle.textContent = verdictSummary;
         vSub.textContent = `Líquido estimado em ${dias} dias: LCI/LCA ${fmtBrl(liqLci)} vs. CDB ${fmtBrl(liqCdb)}`;
         vDiff.textContent = `+${fmtBrl(diff)} na LCI/LCA`;
       }
+
+      verdictSummary = verdictSummary.replace(/a\.a\.\./g, 'a.a.');
+      vTitle.textContent = verdictSummary;
 
       lastSimData = {
         regime: regime === '2027' ? 'A partir de 2027 (IR LCI/LCA: 5% - Lei 15.588)' : 'Até 31/12/2026 (LCI/LCA Isenta: 0%)',
@@ -1363,11 +1459,14 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
         irLciPct: fmtPct(irLci * 100, 1),
         irCdbPct: fmtPct(irCdb * 100, 1),
         direction,
-        taxaIn: fmtPct(taxaIn, 2),
-        taxaOut: direction === 'LCI_TO_CDB' ? fmtPct(taxaCdb, 2) : fmtPct(taxaLci, 2),
+        taxaIn: fmtTaxa(taxaIn),
+        tipoTxt: { pos: 'Pós-fixado (% CDI)', pre: 'Prefixado', ipca: 'Taxa + Inflação (IPCA+)', cdi: 'CDI + Taxa' }[tipo],
+        metodoTxt: metodo === 'linear' ? 'Linear' : 'Composto',
+        indiceTxt: tipo === 'pre' ? '' : tipo === 'ipca' ? 'IPCA Projetado: ' + fmtPct(getIpca() * 100, 2) + ' a.a.' : 'CDI Projetado: ' + fmtPct(cdiAnual * 100, 2) + ' a.a.',
+        taxaOut: fmtTaxa(saida),
         multiplier: fmtNum(multiplier, 4),
-        lciCompPct: fmtPct(lciRateUsed * 100, 2),
-        cdbCompPct: fmtPct(cdbRateUsed * 100, 2),
+        lciCompPct: fmtTaxa(lciRateUsed * 100),
+        cdbCompPct: fmtTaxa(cdbRateUsed * 100),
         valor: fmtBrl(valor),
         cdiAnual: fmtPct(cdiAnual * 100, 2),
         liqLci: fmtBrl(liqLci),
@@ -1388,9 +1487,9 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
       const alvo = temLci ? 'CDB' : 'LCI/LCA';
       document.getElementById('th2027').textContent = alvo + ' equiv. 2027 (IR 5%)';
       document.getElementById('th2026').textContent = alvo + ' equiv. 2026 (isento)';
-      document.getElementById('thOferta').textContent = 'Oferta: ' + alvo + ' a ' + fmtPct(taxaComp, 2) + ' do CDI';
+      document.getElementById('thOferta').textContent = 'Oferta: ' + alvo + ' a ' + fmtTaxa(taxaComp);
       document.getElementById('tableNote').textContent =
-        `Taxas e diferenças calculadas em 180, 360, 720 e 721 dias. Última coluna: diferença líquida da oferta sobre ${fmtBrl(valor)}, pela regra ${regime} e CDI de ${fmtPct(cdiAnual * 100, 2)}. A linha destacada usa o seu prazo (${dias} dias).`;
+        `Taxas e diferenças calculadas em 180, 360, 720 e 721 dias. Última coluna: diferença líquida da oferta sobre ${fmtBrl(valor)}, pela regra ${regime}${tipo === 'pre' ? '' : tipo === 'ipca' ? ` e IPCA de ${fmtPct(getIpca() * 100, 2)}` : ` e CDI de ${fmtPct(cdiAnual * 100, 2)}`}. A linha destacada usa o seu prazo (${dias} dias).`;
 
       document.getElementById('refTableBody').innerHTML = faixas.map(f => {
         const prazo = f.check ? dias : f.ref;
@@ -1398,7 +1497,7 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
           const pct = temLci
             ? taxaEquivalente(taxaIn / 100, lci, f.ir, cdiAnual, prazo) * 100
             : taxaEquivalente(taxaIn / 100, f.ir, lci, cdiAnual, prazo) * 100;
-          return `${fmtPct(pct, 2)} <small>× ${fmtNum(taxaIn ? pct / taxaIn : 0, 4)}</small>`;
+          return fmtTaxa(pct);
         };
         const liq = (taxa, ir) => valor * rendBruto(taxa, cdiAnual, prazo) * (1 - ir);
         const l = liq(lciRateUsed, irLci), c = liq(cdbRateUsed, f.ir);
@@ -1448,6 +1547,7 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(10.5);
+      doc.text('Tipo: ' + d.tipoTxt + '   |   Método: ' + d.metodoTxt, 15, y); y += 6;
       doc.text('Regra Tributária: ' + d.regime, 15, y); y += 6;
       doc.text('Prazo da Aplicação: ' + d.dias + ' dias (IR CDB: ' + d.irCdbPct + ' | IR LCI/LCA: ' + d.irLciPct + ')', 15, y); y += 12;
 
@@ -1464,13 +1564,13 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
       doc.setTextColor(15, 23, 42);
       doc.setFontSize(11);
       if (d.direction === 'LCI_TO_CDB') {
-        doc.text('LCI / LCA Ofertada: ' + d.taxaIn + ' do CDI', 20, y + 13);
+        doc.text('LCI / LCA Ofertada: ' + d.taxaIn, 20, y + 13);
         doc.setFont('helvetica', 'bold');
-        doc.text('CDB Equivalente: ' + d.taxaOut + ' do CDI (Fator: × ' + d.multiplier + ')', 20, y + 21);
+        doc.text('CDB Equivalente: ' + d.taxaOut, 20, y + 21);
       } else {
-        doc.text('CDB Ofertado: ' + d.taxaIn + ' do CDI', 20, y + 13);
+        doc.text('CDB Ofertado: ' + d.taxaIn, 20, y + 13);
         doc.setFont('helvetica', 'bold');
-        doc.text('LCI / LCA Equivalente: ' + d.taxaOut + ' do CDI (Fator: × ' + d.multiplier + ')', 20, y + 21);
+        doc.text('LCI / LCA Equivalente: ' + d.taxaOut, 20, y + 21);
       }
       y += 42;
 
@@ -1483,9 +1583,9 @@ O SOFTWARE É FORNECIDO "COMO ESTÁ", SEM GARANTIA DE QUALQUER TIPO, EXPRESSA OU
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(10.5);
-      doc.text('Valor Aplicado: ' + d.valor + '   |   CDI Projetado: ' + d.cdiAnual + ' a.a.', 15, y); y += 7;
-      doc.text('Rendimento Líquido LCI/LCA (' + d.lciCompPct + ' CDI): ' + d.liqLci, 15, y); y += 6;
-      doc.text('Rendimento Líquido CDB (' + d.cdbCompPct + ' CDI): ' + d.liqCdb, 15, y); y += 9;
+      doc.text('Valor Aplicado: ' + d.valor + (d.indiceTxt ? '   |   ' + d.indiceTxt : ''), 15, y); y += 7;
+      doc.text('Rendimento Líquido LCI/LCA (' + d.lciCompPct + '): ' + d.liqLci, 15, y); y += 6;
+      doc.text('Rendimento Líquido CDB (' + d.cdbCompPct + '): ' + d.liqCdb, 15, y); y += 9;
 
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(21, 128, 61);
